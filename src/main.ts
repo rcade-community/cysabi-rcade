@@ -3,7 +3,16 @@ import {
   PLAYER_1 as PLAYER_1_SPINNER,
   PLAYER_2 as PLAYER_2_SPINNER,
 } from "@rcade/plugin-input-spinners";
-import { Testbed, World, Chain, Polygon, Vec2 } from "planck/with-testbed";
+import {
+  Testbed,
+  World,
+  Chain,
+  Polygon,
+  Vec2,
+  Body,
+  PointState,
+  getPointStates,
+} from "planck/with-testbed";
 import "./style.css";
 
 const app = document.querySelector<HTMLDivElement>("#app")!;
@@ -39,33 +48,35 @@ function getVectorsForRegularPolygonOfSize(size: number, points: number) {
 
 let arena = world.createBody({
   type: "static",
+  active: false,
   position: { x: 0, y: 10 },
   // angle: Math.PI * 0.1,
 });
 arena.createFixture({
-  shape: new Chain(getVectorsForRegularPolygonOfSize(30, 6)),
+  shape: new Chain(getVectorsForRegularPolygonOfSize(30, 30)),
 });
 
 let player1spinner = world.createBody({
   type: "dynamic",
   position: { x: -20, y: 10 },
+  userData: "1",
 });
 player1spinner.createFixture({
-  shape: new Polygon(getVectorsForRegularPolygonOfSize(2, 6)),
+  shape: new Polygon(getVectorsForRegularPolygonOfSize(4, 6)),
   density: 1.0,
-  friction: 0.7,
+  friction: 0.01,
   restitution: 1,
 });
 
 let player2spinner = world.createBody({
   type: "dynamic",
   position: { x: 20, y: 10 },
-  angle: 0,
+  userData: "2",
 });
 player2spinner.createFixture({
-  shape: new Polygon(getVectorsForRegularPolygonOfSize(2, 6)),
+  shape: new Polygon(getVectorsForRegularPolygonOfSize(4, 6)),
   density: 1.0,
-  friction: 0.7,
+  friction: 0.01,
   restitution: 1,
 });
 
@@ -121,7 +132,7 @@ function launchPlayer1() {
     player1spinner.getPosition(),
   );
 
-  console.log(player1spinner.getAngularVelocity());
+  angularVelocity1 = player1spinner.getAngularVelocity();
   world.destroyBody(player1arrow);
 }
 
@@ -133,27 +144,53 @@ function launchPlayer2() {
     Vec2(-500, -direction * 500),
     player2spinner.getPosition(),
   );
+  angularVelocity2 = player2spinner.getAngularVelocity();
   world.destroyBody(player2arrow);
 }
 
-let previousTimestamp: number | null = null;
+function bowlGravity(spinner: Body, dt: number) {
+  const angle = Vec2.sub({ x: 0, y: 10 }, spinner.getPosition());
+  spinner.setLinearDamping(1 - Math.min(spinner.getAngularVelocity(), 1));
+  spinner.applyLinearImpulse(
+    Vec2.mul(angle, Math.max(0, angle.lengthSquared() - 15) * (dt / 100000)),
+    spinner.getPosition(),
+  );
+}
 
-function update(timestamp: number) {
+function spinDecay(vel: number, dt: number) {
+  const decay = dt * 0.00001;
+  return Math.max(0, vel - decay);
+}
+
+world.on("begin-contact", function (contact) {
+  let bodyA = contact.getFixtureA().getBody();
+  let bodyB = contact.getFixtureB().getBody();
+
+  if (bodyA.getUserData() === "1" || bodyB.getUserData() === "1") {
+    angularVelocity1 = Math.max(0, angularVelocity1 - Math.random() * 8);
+  }
+  if (bodyA.getUserData() === "2" || bodyB.getUserData() === "2") {
+    angularVelocity2 = Math.max(0, angularVelocity2 - Math.random() * 8);
+  }
+});
+
+let angularVelocity1 = 0;
+let angularVelocity2 = 0;
+
+function update(dt: number) {
   const player1PowerBar = document.getElementById("player-1-power-bar");
   const player2PowerBar = document.getElementById("player-2-power-bar");
-  if (previousTimestamp) {
-    const dt = timestamp - previousTimestamp;
-    world.step(dt);
-    previousTimestamp = timestamp;
-  }
   if (!gameStarted) {
     gameStarted = true;
     testbed.start(world);
+    world.step(dt);
 
     setTimeout(() => {
+      player1arrow.setAngle(Math.random());
+      player2arrow.setAngle(Math.random());
       launchPlayer1();
       launchPlayer2();
-    }, 5000);
+    }, 500);
 
     if (SYSTEM.ONE_PLAYER) {
       status.textContent = "Game Started!";
@@ -161,9 +198,8 @@ function update(timestamp: number) {
       testbed.start(world);
     }
   } else {
-    const dt = timestamp - (previousTimestamp ?? 0);
     const dt_seconds = dt / 1000;
-    const SPEED = 10;
+    const SPEED = 10000;
 
     if (PLAYER_1.A && !hasPlayer1Launched) {
       launchPlayer1();
@@ -171,6 +207,7 @@ function update(timestamp: number) {
 
     const testStepDelta = 20;
     const testStepResolution = 64;
+
     if (!hasPlayer1Launched) {
       const amount = (testStepDelta / testStepResolution) * SPEED;
       // const amount =
@@ -179,6 +216,13 @@ function update(timestamp: number) {
       //   SPEED;
 
       player1spinner.applyAngularImpulse(amount * dt_seconds);
+    } else {
+      bowlGravity(player1spinner, dt);
+      const decay = spinDecay(angularVelocity1, dt);
+      if (decay > 0) {
+        angularVelocity1 = decay;
+      }
+      player1spinner.setAngularVelocity(angularVelocity1);
     }
 
     if (!hasPlayer2Launched) {
@@ -189,7 +233,17 @@ function update(timestamp: number) {
       //   SPEED;
 
       player2spinner.applyAngularImpulse(amount * dt_seconds);
+    } else {
+      bowlGravity(player2spinner, dt);
+      const decay = spinDecay(angularVelocity2, dt);
+      if (decay > 0) {
+        angularVelocity2 = decay;
+      }
+      player2spinner.setAngularVelocity(angularVelocity2);
     }
+
+    // player1spinner.style.fill = `rgb(${player1spinner.getAngularVelocity()}, 0, 0)`;
+    // player2spinner.style.fill = `rgb(${player2spinner.getAngularVelocity()}, 0, 0)`;
 
     if (PLAYER_2.A && !hasPlayer2Launched) {
       launchPlayer2();
