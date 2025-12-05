@@ -48,12 +48,11 @@ function getVectorsForRegularPolygonOfSize(size: number, points: number) {
 
 let arena = world.createBody({
   type: "static",
-  active: false,
   position: { x: 0, y: 10 },
   // angle: Math.PI * 0.1,
 });
 arena.createFixture({
-  shape: new Chain(getVectorsForRegularPolygonOfSize(30, 30)),
+  shape: new Chain(getVectorsForRegularPolygonOfSize(30, 14)),
 });
 
 let player1spinner = world.createBody({
@@ -152,7 +151,10 @@ function bowlGravity(spinner: Body, dt: number) {
   const angle = Vec2.sub({ x: 0, y: 10 }, spinner.getPosition());
   spinner.setLinearDamping(1 - Math.min(spinner.getAngularVelocity(), 1));
   spinner.applyLinearImpulse(
-    Vec2.mul(angle, Math.max(0, angle.lengthSquared() - 15) * (dt / 100000)),
+    Vec2.mul(
+      angle,
+      (Math.max(0, angle.lengthSquared() - 5) / 2) * (dt / 100000),
+    ),
     spinner.getPosition(),
   );
 }
